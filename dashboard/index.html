@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launch Radar — pre-token protocols ranked by implied launch value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="mark">LR</span>
+    <div>
+      <h1>Launch Radar</h1>
+      <p class="tag">Which pre-token protocol is worth farming next, and what to do about it.</p>
+    </div>
+  </div>
+  <div class="stamp" id="stamp"></div>
+</header>
+
+<section class="strip" id="strip"></section>
+
+<section class="controls">
+  <input id="q" type="search" placeholder="Search protocol" autocomplete="off">
+  <select id="category"></select>
+  <select id="chain"></select>
+  <select id="band">
+    <option value="0">Any TVL</option>
+    <option value="5e8">TVL &gt; $500M</option>
+    <option value="1e8">TVL &gt; $100M</option>
+    <option value="5e7">TVL &gt; $50M</option>
+  </select>
+  <select id="verdict">
+    <option value="">Any verdict</option>
+    <option value="farm">Farm</option>
+    <option value="thin">Thin</option>
+    <option value="skip">Skip</option>
+  </select>
+  <label class="toggle"><input id="only" type="checkbox" checked> pre-token only</label>
+  <span class="count" id="count"></span>
+</section>
+
+<main>
+  <section id="board">
+    <table>
+      <thead>
+        <tr>
+          <th class="num">#</th>
+          <th class="sortable" data-key="name">Protocol</th>
+          <th class="sortable" data-key="category">Category</th>
+          <th>Chains</th>
+          <th class="num sortable" data-key="tvl_usd">TVL</th>
+          <th class="num sortable" data-key="change_7d">7d</th>
+          <th class="num sortable" data-key="age_days">Age</th>
+          <th class="num sortable" data-key="odds">Odds</th>
+          <th class="num sortable" data-key="conditional_usd">Conditional</th>
+          <th class="num sortable" data-key="implied_value_usd">Implied value</th>
+          <th class="num sortable" data-key="net_per_hour_usd">$/hour</th>
+          <th>Verdict</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+
+  <section id="detail" class="detail" hidden></section>
+
+  <section id="excluded">
+    <h2>Not ranked — <span id="excludedCount"></span> protocols, each with its reason</h2>
+    <p class="note">Every protocol in the snapshot is accounted for: the ones that already trade a token are shown as market reference, and the exchanges, bridges and wrapped or staked products are excluded because there is no launch to farm.</p>
+    <table class="plain">
+      <thead><tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th>Why it is not ranked</th></tr></thead>
+      <tbody id="excludedRows"></tbody>
+    </table>
+  </section>
+</main>
+
+<footer>
+  <p id="footer"></p>
+  <p class="note">An implied value is this radar's own claim, computed from the snapshot's TVL, seven-day growth and age against the market record of protocols that already trade. It is not a prediction that a token will be issued, and a protocol that records no token is not proven to have none.</p>
+</footer>
+
+<script src="zdata.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
