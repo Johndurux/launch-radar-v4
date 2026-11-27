@@ -31,6 +31,132 @@ export type Validation = {
   terms: { name: string; kept: boolean; r2_drop: number }[];
 };
 
+// ------------------------------------------------------------------ listing odds
+//
+// The board needs a probability that a protocol ever issues a token. A category base rate is
+// readable but blind: it cannot use TVL or age, it collapses to the global rate in thin
+// categories, and it prices nothing below the floor. So the odds are fitted on the whole
+// field — every protocol, token or not — as a logistic model, with a ridge, and reported with
+// the numbers that say whether it works: Brier, AUC and a leave-one-out accuracy.
+
+export type ListingRow = {
+  tvl_usd: number;
+  age_days: number;
+  chains: number;
+  category: string;
+  has_token: boolean;
+};
+
+export type ListingModel = {
+  categories: string[];
+  coef: number[];
+  brier: number;
+  auc: number;
+  loo: number;
+  n: number;
+  with_token: number;
+  /** Predicted P(token) for one protocol, on the same design the fit used. */
+  predict: (row: { tvl_usd: number; age_days: number; chains: number; category: string }) => number;
+  /** The fitted weight of each of the first four terms, for the page to print. */
+  weights: { name: string; value: number }[];
+};
+
+const sigmoid = (z: number): number => 1 / (1 + Math.exp(-Math.max(-30, Math.min(30, z))));
+
+function logisticFit(X: Vec[], y: Vec, lambda = 2, maxIter = 30): Vec {
+  const k = X[0].length;
+  let beta = new Array(k).fill(0);
+  for (let iter = 0; iter < maxIter; iter++) {
+    const grad = new Array(k).fill(0);
+    const hess: Vec[] = Array.from({ length: k }, () => new Array(k).fill(0));
+    for (let i = 0; i < X.length; i++) {
+      const xi = X[i];
+      const p = sigmoid(xi.reduce((s, v, a) => s + v * beta[a], 0));
+      const w = Math.max(1e-6, p * (1 - p));
+      const r = y[i] - p;
+      for (let a = 0; a < k; a++) {
+        grad[a] += r * xi[a];
+        for (let c = 0; c < k; c++) hess[a][c] += w * xi[a] * xi[c];
+      }
+    }
+    const A: Vec[] = hess.map((row, a) => row.slice());
+    for (let a = 1; a < k; a++) {
+      grad[a] -= lambda * beta[a];
+      A[a][a] += lambda;
+    }
+    const step = solve(A, grad);
+    if (!step) break;
+    beta = beta.map((b, a) => b + step[a]);
+    if (Math.max(...step.map(Math.abs)) < 1e-8) break;
+  }
+  return beta;
+}
+
+export function fitListingModel(rows: ListingRow[]): ListingModel {
+  const counts = new Map<string, number>();
+  for (const r of rows) counts.set(r.category, (counts.get(r.category) ?? 0) + 1);
+  const categories = [...counts.entries()].filter(([, n]) => n >= 10).map(([c]) => c).sort();
+  const index = new Map(categories.map((c, i) => [c, i]));
+
+  const design = (r: { tvl_usd: number; age_days: number; chains: number; category: string }): Vec => {
+    const base = [1, ln(Math.max(1, r.tvl_usd)), ln(Math.max(1, r.age_days)), Math.min(r.chains, 4) / 4];
+    const dummies = new Array(categories.length).fill(0);
+    const i = index.get(r.category);
+    if (i !== undefined) dummies[i] = 1;
+    return base.concat(dummies);
+  };
+
+  const X = rows.map(design);
+  const y = rows.map((r) => (r.has_token ? 1 : 0));
+  const coef = logisticFit(X, y);
+  const probs = X.map((x) => sigmoid(x.reduce((s, v, a) => s + v * coef[a], 0)));
+
+  const brier = probs.reduce((s, p, i) => s + (p - y[i]) * (p - y[i]), 0) / rows.length;
+
+  // AUC by ranking, with ties averaged.
+  const order = probs.map((p, i) => ({ p, i })).sort((a, b) => a.p - b.p);
+  const rank = new Array(rows.length).fill(0);
+  for (let i = 0; i < order.length; i++) {
+    let j = i;
+    while (j + 1 < order.length && order[j + 1].p === order[i].p) j++;
+    const r = (i + j) / 2 + 1;
+    for (let k = i; k <= j; k++) rank[order[k].i] = r;
+    i = j;
+  }
+  const pos = y.reduce((s, v) => s + v, 0);
+  const neg = y.length - pos;
+  const rankSum = rank.reduce((s, r, i) => s + (y[i] ? r : 0), 0);
+  const auc = pos && neg ? (rankSum - (pos * (pos + 1)) / 2) / (pos * neg) : 0.5;
+
+  // Leave-one-out on a sample: the honest number, cheap enough for a 120 s run.
+  let ok = 0;
+  let seen = 0;
+  for (let i = 0; i < rows.length; i += 17) {
+    const Xt = X.filter((_, j) => j !== i);
+    const yt = y.filter((_, j) => j !== i);
+    const b = logisticFit(Xt, yt, 2, 12);
+    const p = sigmoid(X[i].reduce((s, v, a) => s + v * b[a], 0));
+    ok += (p >= 0.5 ? 1 : 0) === y[i] ? 1 : 0;
+    seen += 1;
+  }
+
+  return {
+    categories,
+    coef,
+    brier: Math.round(brier * 1000) / 1000,
+    auc: Math.round(auc * 1000) / 1000,
+    loo: seen ? Math.round((ok / seen) * 1000) / 1000 : 0,
+    n: rows.length,
+    with_token: pos,
+    predict: (r) => sigmoid(design(r).reduce((s, v, a) => s + v * coef[a], 0)),
+    weights: [
+      { name: 'log TVL', value: Math.round(coef[1] * 1000) / 1000 },
+      { name: 'log age', value: Math.round(coef[2] * 1000) / 1000 },
+      { name: 'chains', value: Math.round(coef[3] * 1000) / 1000 },
+    ],
+  };
+}
+
 type Vec = number[];
 
 const ln = Math.log1p;

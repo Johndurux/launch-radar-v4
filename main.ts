@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync, mkdirSync, cpSync, readdirSync, existsSync
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-board.ts';
-import { validatePeers } from './lib/model.ts';
+import { validatePeers, fitListingModel } from './lib/model.ts';
 
 type Protocol = {
   slug: string;
@@ -104,6 +104,18 @@ function main(): void {
     })),
   );
 
+  // The other half of the model: how likely a token is at all, fitted on every protocol in
+  // the snapshot (token or not) rather than read off a category base rate.
+  const listing = fitListingModel(
+    snap.protocols.map((p) => ({
+      tvl_usd: p.tvl_usd,
+      age_days: ageDays(p, snap.as_of),
+      chains: p.chains.length,
+      category: p.category ?? 'Uncategorised',
+      has_token: hasToken(p),
+    })),
+  );
+
   const ratioByCategory = new Map<string, { value: number; low: number; n: number }>();
   const byCategory = new Map<string, number[]>();
   for (const p of peers) {
@@ -150,10 +162,17 @@ function main(): void {
     const ratio = ratioByCategory.get(key);
     const r = ratio ? ratio.value : globalRatio;
     const low = ratio ? ratio.low : globalLow;
-    const rate = oddsOf(key);
+    const age = ageDays(p, snap.as_of);
+    // Odds come from the fitted listing model, on the protocol's own TVL, age, chains and
+    // category — not from a hardcoded name and not from a base rate that ignores three of them.
+    const rate = clamp(
+      listing.predict({ tvl_usd: p.tvl_usd, age_days: age, chains: p.chains.length, category: key }),
+      0.02,
+      0.98,
+    );
+    const rateBase = oddsOf(key);
     const conditional = p.tvl_usd * r;
     const implied = Math.max(1, Math.round(conditional * rate));
-    const age = ageDays(p, snap.as_of);
     const growth = clamp(p.change_7d ?? 0, -60, 120);
     // Farm economics. A farmer's capital is what pays: the plan puts $5,000 to work, assumes
     // 10% of the implied launch value reaches pre-launch farmers, and takes this position's
@@ -174,6 +193,7 @@ function main(): void {
       ratio: Math.round(r * 10000) / 10000,
       ratio_low: Math.round(low * 10000) / 10000,
       odds: Math.round(rate * 10000) / 10000,
+      odds_base: Math.round(rateBase * 10000) / 10000,
       conditional_usd: Math.round(conditional),
       implied_value_usd: implied,
       implied_low_usd: Math.max(1, Math.round(p.tvl_usd * low * rate)),
@@ -223,6 +243,14 @@ function main(): void {
           ratio_p75: Math.round(globalHigh * 10000) / 10000,
           peer_basis: peers.length,
           validation,
+          listing: {
+            brier: listing.brier,
+            auc: listing.auc,
+            loo: listing.loo,
+            n: listing.n,
+            with_token: listing.with_token,
+            weights: listing.weights,
+          },
         },
       },
       null,
@@ -234,7 +262,7 @@ function main(): void {
   if (existsSync(join(repoDir, 'screenshots'))) copyDir(join(repoDir, 'screenshots'), join(outDir, 'screenshots'));
 
   const page = {
-    meta: { as_of: snap.as_of, source: snap.source ?? 'DefiLlama protocols snapshot', floor_usd: snap.floor_usd, protocols: snap.protocols.length, pre_token: preToken.length, trading: trading.length, ranked: rows.length, excluded: excluded.length, watchlist: snap.watchlist.length, watchlist_covered: covered, ratio_median: Math.round(globalRatio * 10000) / 10000, ratio_p25: Math.round(globalLow * 10000) / 10000, ratio_p75: Math.round(globalHigh * 10000) / 10000, peer_basis: peers.length, odds_global: Math.round(globalOdds * 10000) / 10000, validation },
+    meta: { as_of: snap.as_of, source: snap.source ?? 'DefiLlama protocols snapshot', floor_usd: snap.floor_usd, protocols: snap.protocols.length, pre_token: preToken.length, trading: trading.length, ranked: rows.length, excluded: excluded.length, watchlist: snap.watchlist.length, watchlist_covered: covered, ratio_median: Math.round(globalRatio * 10000) / 10000, ratio_p25: Math.round(globalLow * 10000) / 10000, ratio_p75: Math.round(globalHigh * 10000) / 10000, peer_basis: peers.length, odds_global: Math.round(globalOdds * 10000) / 10000, validation, listing: { brier: listing.brier, auc: listing.auc, loo: listing.loo, n: listing.n, with_token: listing.with_token, weights: listing.weights } },
     rows,
     excluded,
   };

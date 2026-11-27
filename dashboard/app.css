@@ -153,6 +153,20 @@ ol.steps li span { color: var(--muted); }
 .comps td.num { font-family: var(--mono); }
 
 #excluded { margin-top: 28px; }
+
+.farmnow { margin: 0 0 22px; }
+.farmnow h2 { margin-bottom: 10px; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.card {
+  background: linear-gradient(180deg, rgba(245,165,36,0.07) 0%, rgba(21,28,36,0) 60%), var(--panel);
+  border: 1px solid var(--line); border-left: 2px solid var(--accent);
+  border-radius: var(--radius); padding: 12px 14px;
+}
+.card .n { font-weight: 600; font-size: 14px; }
+.card .c { color: var(--dim); font: 11px var(--mono); margin-top: 2px; }
+.card .big { font: 600 22px/1.1 var(--mono); color: var(--good); margin-top: 8px; }
+.card .big span { font-size: 12px; color: var(--muted); font-weight: 400; }
+.card .sub { color: var(--muted); font-size: 12px; margin-top: 6px; }
 .note { color: var(--dim); font-size: 12px; max-width: 92ch; }
 table.plain td, table.plain th { font-size: 12px; }
 table.plain td { padding: 6px 10px; }

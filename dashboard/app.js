@@ -58,9 +58,10 @@
       s: 'median of ' + (META.peer_basis || 0) + ' traded protocols, IQR ' + (META.ratio_p25 || 0).toFixed(3) + '–' + (META.ratio_p75 || 0).toFixed(2)
     },
     {
-      k: 'Held-out fit',
+      k: 'Tested, not asserted',
       v: META.validation ? 'R² ' + META.validation.r2.toFixed(2) : '—',
-      s: META.validation ? 'Spearman ' + META.validation.spearman.toFixed(2) + ' out of sample, ' + META.validation.folds + ' folds' : 'fit reported per term'
+      s: (META.validation ? 'value fit, Spearman ' + META.validation.spearman.toFixed(2) + ' out of sample' : 'value fit') +
+         (META.listing ? ' · listing AUC ' + META.listing.auc.toFixed(2) + ', LOO ' + META.listing.loo.toFixed(2) + ' on ' + META.listing.n + ' protocols' : '')
     },
     {
       k: 'Not ranked, with a reason',
@@ -243,7 +244,8 @@
       ['Tracked without a token', age(r.age_days)],
       ['Peer multiple for ' + r.category, '×' + r.ratio.toFixed(3)],
       ['Conditional value (TVL × multiple)', money(r.conditional_usd)],
-      ['Peers in this category with a token', pct(r.odds)],
+      ['Fitted odds of a token', pct(r.odds)],
+      ['Its category base rate, for contrast', pct(r.odds_base === undefined ? r.odds : r.odds_base)],
       ['Implied launch value', money(r.implied_value_usd)],
       ['Low band (25th percentile multiple)', money(r.implied_low_usd)],
       ['Position the plan takes', money(r.position_usd)],
@@ -288,6 +290,28 @@
   }
 
   window.addEventListener('hashchange', route);
+
+  // ---------------------------------------------------------------- farm now
+
+  (function farmNow() {
+    var host = document.getElementById('farmcards');
+    if (!host) return;
+    var best = ROWS.filter(function (r) { return r.verdict === 'farm'; })
+      .sort(function (a, b) { return b.net_per_hour_usd - a.net_per_hour_usd; })
+      .slice(0, 3);
+    best.forEach(function (r) {
+      var card = el('div', 'card');
+      card.appendChild(el('div', 'n', r.name));
+      card.appendChild(el('div', 'c', '#' + r.rank + ' by value · ' + r.category));
+      var big = el('div', 'big', '$' + exact(r.net_per_hour_usd));
+      big.appendChild(el('span', null, ' / hour net'));
+      card.appendChild(big);
+      card.appendChild(el('div', 'sub', money(r.position_usd) + ' position, ' + r.hours + ' hours, ' +
+        money(r.payout_usd) + ' expected payout, implied value ' + money(r.implied_value_usd)));
+      card.addEventListener('click', function () { location.hash = '#/p/' + r.slug; });
+      host.appendChild(card);
+    });
+  })();
 
   // ---------------------------------------------------------------- excluded
 
