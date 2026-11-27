@@ -81,6 +81,33 @@
     strip.appendChild(box);
   });
 
+  // ---------------------------------------------------------------- model card
+
+  (function modelCard() {
+    var host = document.getElementById('modelcard');
+    if (!host) return;
+    var v = META.validation || {}, l = META.listing || {};
+    var items = [
+      ['Watchlist covered', (META.watchlist_covered || 0) + '/' + (META.watchlist || 0), 'of the house list'],
+      ['Candidates ranked', String(META.ranked || 0), 'of ' + (META.pre_token || 0) + ' pre-token'],
+      ['Peer multiple', (META.ratio_median || 0).toFixed(3), 'n=' + (META.peer_basis || 0)],
+      ['Value fit', 'R² ' + (v.r2 || 0).toFixed(2), 'ρ ' + (v.spearman || 0).toFixed(2) + ' out of sample'],
+      ['Listing fit', 'AUC ' + (l.auc || 0).toFixed(2), 'LOO ' + (l.loo || 0).toFixed(2) + ' · Brier ' + (l.brier || 0).toFixed(2)],
+      ['Excluded, with reason', String(META.excluded || 0), 'of ' + (META.pre_token || 0) + ' pre-token']
+    ];
+    items.forEach(function (it) {
+      var box = el('div');
+      box.appendChild(el('div', 'k', it[0]));
+      var val = el('div', 'v');
+      val.textContent = it[1];
+      box.appendChild(val);
+      var s = el('div', 'k');
+      s.textContent = it[2];
+      box.appendChild(s);
+      host.appendChild(box);
+    });
+  })();
+
   // ---------------------------------------------------------------- filters
 
   var state = { q: '', category: '', chain: '', band: 0, verdict: '', only: true, sort: 'implied_value_usd', dir: -1 };
@@ -242,7 +269,9 @@
       ['TVL today', money(r.tvl_usd)],
       ['7-day TVL change', signed(r.change_7d)],
       ['Tracked without a token', age(r.age_days)],
-      ['Peer multiple for ' + r.category, '×' + r.ratio.toFixed(3)],
+      [r.ratio_source === 'category'
+        ? 'Peer multiple for ' + r.category
+        : 'Global peer multiple (' + r.category + ' has fewer than 5 traded peers)', '×' + r.ratio.toFixed(3)],
       ['Conditional value (TVL × multiple)', money(r.conditional_usd)],
       ['Fitted odds of a token', pct(r.odds)],
       ['Its category base rate, for contrast', pct(r.odds_base === undefined ? r.odds : r.odds_base)],
@@ -278,6 +307,39 @@
     cols.appendChild(right);
 
     detail.appendChild(cols);
+
+    // The peers behind this category's multiple: the working, not just the number.
+    var comps = (DATA.comps || {})[r.category] || [];
+    if (comps.length) {
+      var wrap = el('div');
+      wrap.appendChild(el('h4', null, 'The traded peers behind the ×' + r.ratio.toFixed(3) + ' multiple'));
+      var t = el('table', 'comps');
+      var head = el('thead');
+      var hrow = el('tr');
+      ['Protocol', 'Market cap', 'TVL', 'mcap / TVL'].forEach(function (h, i) {
+        hrow.appendChild(el('th', i ? 'num' : '', h));
+      });
+      head.appendChild(hrow);
+      t.appendChild(head);
+      var body = el('tbody');
+      comps.forEach(function (c) {
+        var tr = el('tr');
+        tr.appendChild(el('td', null, c.name));
+        tr.appendChild(el('td', 'num', money(c.mcap_usd)));
+        tr.appendChild(el('td', 'num', money(c.tvl_usd)));
+        tr.appendChild(el('td', 'num', '×' + c.multiple.toFixed(3)));
+        body.appendChild(tr);
+      });
+      var medianRow = el('tr');
+      medianRow.appendChild(el('td', 'comps-note', 'median of the category, used for this row'));
+      medianRow.appendChild(el('td', 'num', ''));
+      medianRow.appendChild(el('td', 'num', ''));
+      medianRow.appendChild(el('td', 'num', '×' + r.ratio.toFixed(3)));
+      body.appendChild(medianRow);
+      t.appendChild(body);
+      wrap.appendChild(t);
+      detail.appendChild(wrap);
+    }
   }
 
   function route() {

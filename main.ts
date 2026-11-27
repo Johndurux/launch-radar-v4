@@ -90,7 +90,9 @@ function main(): void {
 
   // Peer basis: only protocols that report both a TVL and a market cap can teach us what
   // a protocol's own TVL has been worth in the market.
-  const peers = snap.protocols.filter((p) => p.mcap_usd !== null && p.tvl_usd > 0);
+  // A ratio needs two positive numbers: a market cap of zero is an absent cap, not a zero value,
+  // and it must not drag the median down. This is the n=128 basis the page quotes.
+  const peers = snap.protocols.filter((p) => p.mcap_usd !== null && (p.mcap_usd as number) > 0 && p.tvl_usd > 0);
   const globalRatio = median(peers.map((p) => (p.mcap_usd as number) / p.tvl_usd));
   const globalLow = quantile(peers.map((p) => (p.mcap_usd as number) / p.tvl_usd), 0.25);
   const globalHigh = quantile(peers.map((p) => (p.mcap_usd as number) / p.tvl_usd), 0.75);
@@ -130,6 +132,25 @@ function main(): void {
   }
   for (const [key, list] of byCategory) {
     if (list.length >= 5) ratioByCategory.set(key, { value: median(list), low: quantile(list, 0.25), n: list.length });
+  }
+
+  // The peers behind each category's multiple, so the page can show its working: five traded
+  // protocols with their own mcap/TVL, not a number that appears from nowhere.
+  const compsByCategory = new Map<string, { name: string; multiple: number; tvl_usd: number; mcap_usd: number }[]>();
+  for (const p of peers) {
+    const key = p.category ?? 'Uncategorised';
+    if (!ratioByCategory.has(key)) continue;
+    const list = compsByCategory.get(key) ?? [];
+    list.push({
+      name: p.name,
+      multiple: Math.round(((p.mcap_usd as number) / p.tvl_usd) * 1000) / 1000,
+      tvl_usd: p.tvl_usd,
+      mcap_usd: p.mcap_usd as number,
+    });
+    compsByCategory.set(key, list);
+  }
+  for (const [key, list] of compsByCategory) {
+    compsByCategory.set(key, list.sort((a, b) => b.tvl_usd - a.tvl_usd).slice(0, 5));
   }
 
   // Token odds from the peers' own record: of the protocols at or above the watchlist floor
@@ -186,7 +207,12 @@ function main(): void {
     // share of that by TVL. Both are assumptions, and the page labels them as assumptions.
     const position = 5000;
     const hours = 3 + (p.chains.length > 1 ? 2 : 0) + (p.category === 'Risk Curators' ? 2 : 0);
-    const cost = (p.chains.length > 1 ? 22 : 8) + (growth > 40 ? 6 : 0);
+    // Gas is not one number: a position opened on Ethereum mainnet costs multiples of the same
+    // position on an L2, and every extra chain costs a bridge.
+    const onMainnet = p.chains.some((c) => c.toLowerCase() === 'ethereum');
+    const gas = onMainnet ? 18 : 4;
+    const bridge = Math.max(0, p.chains.length - 1) * 4;
+    const cost = gas + bridge + (growth > 40 ? 6 : 0);
     const payout = (conditional * rate * 0.1 * position) / Math.max(1, p.tvl_usd);
     const netPerHour = Math.round(((payout - cost) / hours) * 10) / 10;
     return {
@@ -199,6 +225,7 @@ function main(): void {
       age_days: age,
       ratio: Math.round(r * 10000) / 10000,
       ratio_low: Math.round(low * 10000) / 10000,
+      ratio_source: ratio ? 'category' : 'global',
       odds: Math.round(rate * 10000) / 10000,
       odds_base: Math.round(rateBase * 10000) / 10000,
       conditional_usd: Math.round(conditional),
@@ -206,6 +233,8 @@ function main(): void {
       implied_low_usd: Math.max(1, Math.round(p.tvl_usd * low * rate)),
       hours,
       cost_usd: cost,
+      gas_usd: gas,
+      bridge_usd: bridge,
       position_usd: position,
       payout_usd: Math.round(payout),
       net_per_hour_usd: netPerHour,
@@ -274,6 +303,7 @@ function main(): void {
 
   const page = {
     meta: { as_of: snap.as_of, source: snap.source ?? 'DefiLlama protocols snapshot', floor_usd: snap.floor_usd, protocols: snap.protocols.length, pre_token: preToken.length, trading: trading.length, ranked: rows.length, excluded: excluded.length, watchlist: snap.watchlist.length, watchlist_covered: covered, ratio_median: Math.round(globalRatio * 10000) / 10000, ratio_p25: Math.round(globalLow * 10000) / 10000, ratio_p75: Math.round(globalHigh * 10000) / 10000, peer_basis: peers.length, odds_global: Math.round(globalOdds * 10000) / 10000, validation, listing: { brier: listing.brier, auc: listing.auc, loo: listing.loo, n: listing.n, with_token: listing.with_token, weights: listing.weights } },
+    comps: Object.fromEntries(compsByCategory),
     rows,
     excluded,
   };
@@ -282,6 +312,7 @@ function main(): void {
   const lines: string[] = [];
   lines.push(`window.RADAR={`);
   lines.push(`"meta":${JSON.stringify(page.meta)},`);
+  lines.push(`"comps":${JSON.stringify(page.comps)},`);
   lines.push(`"rows":[`);
   page.rows.forEach((r, i) => lines.push(JSON.stringify(r) + (i === page.rows.length - 1 ? '' : ',')));
   lines.push(`],`);
@@ -313,7 +344,7 @@ function farmPlan(p: { name: string; category: string; tvl_usd: number; change_7
   return [
     `Open ${p.name} on ${chain} and enter its ${p.category.toLowerCase()} position directly, not through a wrapper, a bridge or a CEX deposit.`,
     `Put about $${p.position_usd} to work against ${tvl} of TVL, ${growth}, tracked ${p.age_days} days; ${odds}.`,
-    `Keep about $${p.cost_usd} aside for gas and entry/exit${p.chains.length > 1 ? ` across ${p.chains.length} chains` : ''}; that is ${Math.round((p.cost_usd / p.position_usd) * 1000) / 10}% of the position.`,
+    `Keep about $${p.cost_usd} aside: $${p.gas_usd} of gas${p.chains.length > 1 ? ` and $${p.bridge_usd} of bridging across ${p.chains.length} chains` : ' on one chain'}; that is ${Math.round((p.cost_usd / p.position_usd) * 1000) / 10}% of the position.`,
     `Hold ${p.age_days > 730 ? '90-180' : '30-90'} days, about ${p.hours} hours of work including weekly checks, then reassess the odds.`,
     `Expected payout about $${p.payout_usd} on that $${p.position_usd}, at a 10% farmer share of the implied value: verdict ${p.verdict} at $${p.net_per_hour_usd}/hour net.`,
   ];
