@@ -66,7 +66,7 @@
     {
       k: 'Not ranked, with a reason',
       v: String(META.excluded || EXCLUDED.length),
-      s: 'exchanges, bridges and wrapped or staked products'
+      s: 'exchanges, bridges, wrapped or staked products, and versions of a counted protocol'
     }
   ];
   var strip = $('strip');

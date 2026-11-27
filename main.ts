@@ -51,6 +51,10 @@ const NOT_A_LAUNCH = new Set([
   'Restaked BTC',
 ]);
 const WRAPPER_WORD = /\b(wrapped|staked|staking|bridged|restaked)\b/i;
+// The house's own watchlist rule drops a name that ends in a version marker: a V2 or a V3 of a
+// protocol is a version, not a separate launch, and a board that ranks a DEX fork at #3 is
+// arguing badly. Same rule here, so the two counts reconcile: 342 pre-token, 198 candidates.
+const VERSION_MARKER = /\s(v\d+|2\.0|3\.0)$/i;
 
 const hasToken = (p: Protocol): boolean => p.gecko_id !== null || p.symbol !== null;
 
@@ -154,7 +158,10 @@ function main(): void {
   };
 
   const farmable = preToken.filter(
-    (p) => !NOT_A_LAUNCH.has(p.category ?? '') && !WRAPPER_WORD.test(p.name),
+    (p) =>
+      !NOT_A_LAUNCH.has(p.category ?? '') &&
+      !WRAPPER_WORD.test(p.name) &&
+      !VERSION_MARKER.test(p.name.trim()),
   );
 
   const priced = farmable.map((p) => {
@@ -218,7 +225,11 @@ function main(): void {
       name: p.name,
       category: p.category,
       tvl_usd: p.tvl_usd,
-      reason: NOT_A_LAUNCH.has(p.category ?? '') ? `category ${p.category}: no launch to farm` : 'wrapped or staked product of a token that trades',
+      reason: NOT_A_LAUNCH.has(p.category ?? '')
+        ? `category ${p.category}: no launch to farm`
+        : VERSION_MARKER.test(p.name.trim())
+          ? 'a version of a protocol already counted, not a separate launch'
+          : 'wrapped or staked product of a token that trades',
     }));
 
   mkdirSync(outDir, { recursive: true });
