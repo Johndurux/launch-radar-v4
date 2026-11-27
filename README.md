@@ -23,14 +23,21 @@ carries its own cost and hours.
    `lib/model.ts` tests the claim: a small regression on log TVL, seven-day growth, age
    without a token and chain count, then walk-forward and leave-one-out rank agreement. The
    dashboard prints those numbers as they come out, including the terms that did not survive.
-2. **Token odds from the peers' record.** In each category, the share of protocols at or
-   above the $50M floor that already carry a token. Risk Curators sit at 19%, which is why a
-   $2.7B curator can rank below a $1B CDP.
+2. **Token odds, fitted rather than assumed.** A logistic model on every protocol in the
+   snapshot — token or not, 758 rows — over log TVL, log age, chain count and category, with a
+   small ridge. It reports what it is worth: Brier 0.20, AUC 0.76, leave-one-out accuracy 0.67,
+   and the fitted weight of each term (log age +0.51 and chains +0.78 outweigh log TVL +0.12).
+   The dashboard prints the fitted odds beside the category's raw base rate so the difference is
+   visible: Risk Curators read 19% as a base rate and 39-43% once age and multi-chain presence
+   are accounted for.
 3. **Implied launch value** = TVL × peer multiple × category odds. The board shows the three
    columns separately so the arithmetic can be audited rather than trusted.
 
 Farm plans are five steps per row: what to open, what size, what it costs in gas, how long it
-is held, and when to leave — closed with a net $/hour at a stated 0.2% position.
+is held, and when to leave — closed with a net $/hour on a stated $5,000 position. Above the
+board, a **farm now** strip answers the question the value ranking cannot: the three protocols
+that pay the most per hour, whatever their value rank, because a $3B protocol that pays 43%
+odds on a token still pays a retail position very little.
 
 ## What is excluded, and why
 
