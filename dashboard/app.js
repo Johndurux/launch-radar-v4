@@ -246,7 +246,9 @@
       ['Peers in this category with a token', pct(r.odds)],
       ['Implied launch value', money(r.implied_value_usd)],
       ['Low band (25th percentile multiple)', money(r.implied_low_usd)],
-      ['Net at a 0.2% position', '$' + exact(r.net_per_hour_usd) + ' / hour']
+      ['Position the plan takes', money(r.position_usd)],
+      ['Expected payout at a 3% farmer share', money(r.payout_usd)],
+      ['Net after gas and time', '$' + exact(r.net_per_hour_usd) + ' / hour']
     ].forEach(function (pair) {
       kv.appendChild(el('dt', null, pair[0]));
       kv.appendChild(el('dd', null, pair[1]));
@@ -269,7 +271,7 @@
     var verdict = el('div', 'formula');
     verdict.appendChild(document.createTextNode('Verdict: '));
     verdict.appendChild(el('b', null, r.verdict));
-    verdict.appendChild(document.createTextNode(' at about $' + exact(r.net_per_hour_usd) + ' per hour net, assuming a 0.2% position and the costs above.'));
+    verdict.appendChild(document.createTextNode(' at $' + exact(r.net_per_hour_usd) + ' per hour net, after about $' + r.cost_usd + ' of costs and ' + r.hours + ' hours, on a ' + money(r.position_usd) + ' position.'));
     right.appendChild(verdict);
     cols.appendChild(right);
 

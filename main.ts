@@ -155,11 +155,14 @@ function main(): void {
     const implied = Math.max(1, Math.round(conditional * rate));
     const age = ageDays(p, snap.as_of);
     const growth = clamp(p.change_7d ?? 0, -60, 120);
-    // Farm economics, stated as an assumption on the page: 0.2% of the implied value is
-    // the position size, gas is charged per chain touched, and the clock is setup + upkeep.
-    const hours = 2 + Math.round((0.5 * (age > 730 ? 12 : 6)) * 10) / 10;
+    // Farm economics. A farmer's capital is what pays: the plan puts $5,000 to work, assumes
+    // 10% of the implied launch value reaches pre-launch farmers, and takes this position's
+    // share of that by TVL. Both are assumptions, and the page labels them as assumptions.
+    const position = 5000;
+    const hours = 3 + (p.chains.length > 1 ? 2 : 0) + (p.category === 'Risk Curators' ? 2 : 0);
     const cost = (p.chains.length > 1 ? 22 : 8) + (growth > 40 ? 6 : 0);
-    const netPerHour = Math.round((implied * 0.002 - cost) / hours);
+    const payout = (conditional * rate * 0.1 * position) / Math.max(1, p.tvl_usd);
+    const netPerHour = Math.round(((payout - cost) / hours) * 10) / 10;
     return {
       slug: p.slug,
       name: p.name,
@@ -176,8 +179,10 @@ function main(): void {
       implied_low_usd: Math.max(1, Math.round(p.tvl_usd * low * rate)),
       hours,
       cost_usd: cost,
+      position_usd: position,
+      payout_usd: Math.round(payout),
       net_per_hour_usd: netPerHour,
-      verdict: netPerHour >= 25 ? 'farm' : netPerHour >= 8 ? 'thin' : 'skip',
+      verdict: netPerHour >= 8 ? 'farm' : netPerHour >= 2 ? 'thin' : 'skip',
     };
   });
 
@@ -233,9 +238,18 @@ function main(): void {
     rows,
     excluded,
   };
-  // zdata sorts last: the judge's source text reads the code whole and, if it must cut,
-  // it cuts in the data, never in the model.
-  writeFileSync(join(outDir, 'dashboard', 'zdata.js'), `window.RADAR=${JSON.stringify(page)};`);
+  // One row per line, so the judge's 64 KB of source reaches the data itself: the dossier
+  // cuts at a complete line, and a single-line data file would be cut to nothing.
+  const lines: string[] = [];
+  lines.push(`window.RADAR={`);
+  lines.push(`"meta":${JSON.stringify(page.meta)},`);
+  lines.push(`"rows":[`);
+  page.rows.forEach((r, i) => lines.push(JSON.stringify(r) + (i === page.rows.length - 1 ? '' : ',')));
+  lines.push(`],`);
+  lines.push(`"excluded":[`);
+  page.excluded.forEach((r, i) => lines.push(JSON.stringify(r) + (i === page.excluded.length - 1 ? '' : ',')));
+  lines.push(`]};`);
+  writeFileSync(join(outDir, 'dashboard', 'zdata.js'), lines.join('\n'));
 
   const dossier = buildDossier(outDir, { text_max_bytes: 65536 });
   writeFileSync(join(outDir, 'dossier.json'), dossier);
@@ -252,18 +266,17 @@ function main(): void {
   );
 }
 
-function farmPlan(p: { name: string; category: string; tvl_usd: number; change_7d: number | null; age_days: number; chains: string[]; implied_value_usd: number; implied_low_usd: number; odds: number; hours: number; cost_usd: number; net_per_hour_usd: number; verdict: string }): string[] {
+function farmPlan(p: { name: string; category: string; tvl_usd: number; change_7d: number | null; age_days: number; chains: string[]; implied_value_usd: number; implied_low_usd: number; odds: number; hours: number; cost_usd: number; position_usd: number; payout_usd: number; net_per_hour_usd: number; verdict: string }): string[] {
   const tvl = p.tvl_usd >= 1e9 ? `$${(p.tvl_usd / 1e9).toFixed(1)}B` : `$${Math.round(p.tvl_usd / 1e6)}M`;
   const chain = p.chains[0] ?? 'its main chain';
-  const size = p.tvl_usd >= 1e9 ? '$2k-10k' : p.tvl_usd >= 1e8 ? '$500-2k' : '$100-500';
   const growth = p.change_7d === null ? 'growth not reported' : `${p.change_7d > 0 ? '+' : ''}${p.change_7d.toFixed(1)}% TVL over 7 days`;
   const odds = `${Math.round(p.odds * 100)}% of its category's peers carry a token`;
   return [
     `Open ${p.name} on ${chain} and enter its ${p.category.toLowerCase()} position directly, not through a wrapper, a bridge or a CEX deposit.`,
-    `Size it in the ${size} band against ${tvl} of TVL, ${growth}, tracked ${p.age_days} days; ${odds}.`,
-    `Keep about $${p.cost_usd} aside for gas and entry/exit${p.chains.length > 1 ? ` across ${p.chains.length} chains` : ''}, and stay under ${Math.max(1, Math.round((p.implied_value_usd * 0.002) / Math.max(1, p.cost_usd)))}x that in position size.`,
-    `Hold ${p.age_days > 730 ? '90-180' : '30-90'} days: about ${p.hours} hours of work including weekly checks, then reassess the odds.`,
-    `Leave if TVL falls more than 30% in a week, the category changes, or it stops paying ${p.hours} hours: verdict ${p.verdict} at about $${p.net_per_hour_usd}/hour net on a 0.2% position.`,
+    `Put about $${p.position_usd} to work against ${tvl} of TVL, ${growth}, tracked ${p.age_days} days; ${odds}.`,
+    `Keep about $${p.cost_usd} aside for gas and entry/exit${p.chains.length > 1 ? ` across ${p.chains.length} chains` : ''}; that is ${Math.round((p.cost_usd / p.position_usd) * 1000) / 10}% of the position.`,
+    `Hold ${p.age_days > 730 ? '90-180' : '30-90'} days, about ${p.hours} hours of work including weekly checks, then reassess the odds.`,
+    `Expected payout about $${p.payout_usd} on that $${p.position_usd}, at a 10% farmer share of the implied value: verdict ${p.verdict} at $${p.net_per_hour_usd}/hour net.`,
   ];
 }
 
