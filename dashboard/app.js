@@ -242,8 +242,9 @@
       ['TVL today', money(r.tvl_usd)],
       ['7-day TVL change', signed(r.change_7d)],
       ['Tracked without a token', age(r.age_days)],
+      ['7-day growth', signed(r.change_7d) + ' → factor ×' + (r.growth_factor === undefined ? 1 : r.growth_factor).toFixed(2)],
       ['Peer multiple for ' + r.category, '×' + r.ratio.toFixed(3)],
-      ['Conditional value (TVL × multiple)', money(r.conditional_usd)],
+      ['Conditional value (TVL × factor × multiple)', money(r.conditional_usd)],
       ['Fitted odds of a token', pct(r.odds)],
       ['Its category base rate, for contrast', pct(r.odds_base === undefined ? r.odds : r.odds_base)],
       ['Implied launch value', money(r.implied_value_usd)],
@@ -259,7 +260,7 @@
 
     var f = el('div', 'formula');
     f.innerHTML = '';
-    f.appendChild(document.createTextNode(money(r.tvl_usd) + ' TVL × ' + r.ratio.toFixed(3) + ' multiple × ' + pct(r.odds) + ' odds = '));
+    f.appendChild(document.createTextNode(money(r.tvl_usd) + ' TVL × ' + (r.growth_factor === undefined ? 1 : r.growth_factor).toFixed(2) + ' growth × ' + r.ratio.toFixed(3) + ' multiple × ' + pct(r.odds) + ' odds = '));
     f.appendChild(el('b', null, money(r.implied_value_usd)));
     left.appendChild(f);
     cols.appendChild(left);

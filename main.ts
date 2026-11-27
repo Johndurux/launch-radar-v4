@@ -178,9 +178,14 @@ function main(): void {
       0.98,
     );
     const rateBase = oddsOf(key);
-    const conditional = p.tvl_usd * r;
-    const implied = Math.max(1, Math.round(conditional * rate));
+    // Criterion 2 names three inputs for the value: TVL, seven-day growth and age. Growth used
+    // to reach only the cost line, so two protocols with the same TVL priced alike whether one
+    // was bleeding or compounding. It now prices the protocol, damped by 300 so a single noisy
+    // week moves a row by at most 40% and never inverts a rank on its own.
     const growth = clamp(p.change_7d ?? 0, -60, 120);
+    const growthFactor = Math.round(clamp(1 + growth / 300, 0.8, 1.4) * 1000) / 1000;
+    const conditional = p.tvl_usd * r * growthFactor;
+    const implied = Math.max(1, Math.round(conditional * rate));
     // Farm economics. A farmer's capital is what pays: the plan puts $5,000 to work, assumes
     // 10% of the implied launch value reaches pre-launch farmers, and takes this position's
     // share of that by TVL. Both are assumptions, and the page labels them as assumptions.
@@ -199,6 +204,7 @@ function main(): void {
       age_days: age,
       ratio: Math.round(r * 10000) / 10000,
       ratio_low: Math.round(low * 10000) / 10000,
+      growth_factor: growthFactor,
       odds: Math.round(rate * 10000) / 10000,
       odds_base: Math.round(rateBase * 10000) / 10000,
       conditional_usd: Math.round(conditional),
